@@ -77,11 +77,10 @@ jobs:
           bun install --frozen-lockfile
           natives=$(mktemp -d)
           curl -fsSL --retry 3 "$(npm view "@oh-my-pi/pi-natives-linux-x64@$VERSION" dist.tarball)" | tar -xz -C "$natives"
-          for variant in baseline modern; do
-            mkdir -p "$natives/src/natives-linux-x64-$variant"
-            mv "$natives/package/pi_natives.linux-x64-$variant.node" "$natives/src/natives-linux-x64-$variant/"
-          done
-          bun scripts/bazel-natives.ts linux-x64-baseline linux-x64-modern --source "$natives/src" --dest packages/natives/native
+          # Since 19.4.1 the npm package ships one linux-x64 addon instead of baseline/modern variants.
+          mkdir -p "$natives/src/natives-linux-x64"
+          mv "$natives/package/pi_natives.linux-x64.node" "$natives/src/natives-linux-x64/"
+          bun scripts/bazel-natives.ts linux-x64 --source "$natives/src" --dest packages/natives/native
           RELEASE_TARGETS=linux-x64 bun run ci:release:build-binaries
           runtime=$(mktemp -d)
           HOME="$runtime/home" XDG_DATA_HOME="$runtime/xdg" packages/coding-agent/binaries/omp-linux-x64 --version
