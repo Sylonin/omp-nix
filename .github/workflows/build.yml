@@ -1,4 +1,4 @@
-name: Build patched omp
+name: Update omp
 
 on:
   schedule:
@@ -27,53 +27,69 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=$(gh release view -R can1357/oh-my-pi --json tagName -q .tagName)
+          release_json=$(gh release view -R can1357/oh-my-pi --json tagName,assets)
+          tag=$(jq -r .tagName <<<"$release_json")
           version=${tag#v}
           shopt -s nullglob
           patch_files=(patches/*.patch)
           patches=$(cat /dev/null "${patch_files[@]}" | sha256sum | cut -c1-8)
-          if [ "$version" = "$(jq -r .version versions.json)" ] && [ "$patches" = "$(jq -r .patches versions.json)" ]; then
-            echo "Up to date: $version with patches $patches"
+          if [ ${#patch_files[@]} -gt 0 ]; then
+            mode=patched
+            release="v$version-p$patches"
+            url="https://github.com/$GITHUB_REPOSITORY/releases/download/$release/omp-linux-x64"
+          else
+            # Without patches, a build would reproduce upstream's own release binary.
+            mode=upstream
+            release=$tag
+            url="https://github.com/can1357/oh-my-pi/releases/download/$tag/omp-linux-x64"
+          fi
+          # The URL encodes the version, the patch set and the binary's source.
+          if [ "$url" = "$(jq -r .url versions.json)" ]; then
+            echo "Up to date: $url"
             echo build=false >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Upstream publishes the npm native addons in parallel with the GitHub release.
-          if ! npm view "@oh-my-pi/pi-natives-linux-x64@$version" version >/dev/null 2>&1; then
+          # Upstream attaches the release binaries and publishes the npm native addons after creating the release.
+          if [ "$mode" = upstream ] && ! jq -e '.assets | any(.name == "omp-linux-x64")' <<<"$release_json" >/dev/null; then
+            echo "::notice::$tag has no omp-linux-x64 asset yet; the next run retries."
+            echo build=false >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$mode" = patched ] && ! npm view "@oh-my-pi/pi-natives-linux-x64@$version" version >/dev/null 2>&1; then
             echo "::notice::Native addons for $version are not on npm yet; the next run retries."
             echo build=false >> "$GITHUB_OUTPUT"
             exit 0
           fi
           {
             echo build=true
+            echo mode="$mode"
             echo tag="$tag"
             echo version="$version"
             echo patches="$patches"
-            echo release="v$version-p$patches"
+            echo release="$release"
+            echo url="$url"
           } >> "$GITHUB_OUTPUT"
 
-      - if: steps.check.outputs.build == 'true'
+      - if: steps.check.outputs.mode == 'patched'
         uses: actions/checkout@v4
         with:
           repository: can1357/oh-my-pi
           ref: ${{ steps.check.outputs.tag }}
           path: upstream
 
-      - if: steps.check.outputs.build == 'true'
+      - if: steps.check.outputs.mode == 'patched'
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
 
       - name: Build patched linux-x64 binary
-        if: steps.check.outputs.build == 'true'
+        if: steps.check.outputs.mode == 'patched'
         working-directory: upstream
         env:
           VERSION: ${{ steps.check.outputs.version }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          patch_files=(../patches/*.patch)
-          # With no arguments, git apply would read a patch from stdin.
-          if [ ${#patch_files[@]} -gt 0 ]; then git apply --verbose "${patch_files[@]}"; fi
+          git apply --verbose ../patches/*.patch
           bun install --frozen-lockfile
           natives=$(mktemp -d)
           curl -fsSL --retry 3 "$(npm view "@oh-my-pi/pi-natives-linux-x64@$VERSION" dist.tarball)" | tar -xz -C "$natives"
@@ -86,8 +102,8 @@ jobs:
           HOME="$runtime/home" XDG_DATA_HOME="$runtime/xdg" packages/coding-agent/binaries/omp-linux-x64 --version
           HOME="$runtime/home" XDG_DATA_HOME="$runtime/xdg" packages/coding-agent/binaries/omp-linux-x64 --smoke-test
 
-      - name: Publish release and update versions.json
-        if: steps.check.outputs.build == 'true'
+      - name: Publish patched release
+        if: steps.check.outputs.mode == 'patched'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.check.outputs.version }}
@@ -95,16 +111,27 @@ jobs:
           RELEASE: ${{ steps.check.outputs.release }}
         run: |
           set -euo pipefail
-          bin=upstream/packages/coding-agent/binaries/omp-linux-x64
           # A release that exists here was never committed to versions.json, so replacing it is safe.
           gh release delete "$RELEASE" --cleanup-tag -y 2>/dev/null || true
-          gh release create "$RELEASE" "$bin" --target "$GITHUB_SHA" \
+          gh release create "$RELEASE" upstream/packages/coding-agent/binaries/omp-linux-x64 --target "$GITHUB_SHA" \
             --title "oh-my-pi $VERSION (patches $PATCHES)" \
             --notes "Upstream can1357/oh-my-pi v$VERSION with patches/*.patch (sha256 prefix $PATCHES) applied."
+
+      - name: Update versions.json
+        if: steps.check.outputs.build == 'true'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+          PATCHES: ${{ steps.check.outputs.patches }}
+          URL: ${{ steps.check.outputs.url }}
+        run: |
+          set -euo pipefail
+          # Hash the bytes Nix will fetch, whichever release they come from.
+          bin=$(mktemp)
+          curl -fsSL --retry 3 -o "$bin" "$URL"
           jq -n \
             --arg version "$VERSION" \
             --arg patches "$PATCHES" \
-            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE/omp-linux-x64" \
+            --arg url "$URL" \
             --arg hash "sha256-$(openssl dgst -sha256 -binary "$bin" | base64 -w0)" \
             '{version: $version, patches: $patches, url: $url, hash: $hash}' > versions.json
           cat versions.json

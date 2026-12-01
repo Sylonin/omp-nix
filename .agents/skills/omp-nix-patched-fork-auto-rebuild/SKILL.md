@@ -10,13 +10,13 @@ Repo: Sylonin/omp-nix (local `~/Proj/p/omp-nix`), a fork of an omp-nix-style fla
 ## Design (why it is not a rebase)
 GITHUB_TOKEN cannot push commits touching `.github/workflows/*` (needs a `workflow` scope), so a rebase-and-force-push design breaks when upstream CI files change. Instead, each scheduled run:
 
-1. Compares upstream's latest *GitHub release* tag (`gh release view -R <upstream> --json tagName -q .tagName`; excludes prereleases/canaries) plus a hash of `patches/*.patch` against the `version`/`patches` pair in `versions.json`; skips if both match.
-2. Skips (not fails) if the platform's native addon npm package for that version doesn't exist yet (`npm view @scope/pkg-native-<platform>@<version> version`); release assets and npm builds publish out of order and the next run retries.
+1. Derives the binary URL from upstream's latest *GitHub release* tag (`gh release view -R <upstream> --json tagName,assets`; excludes prereleases/canaries) and `patches/*.patch`: with patches, this fork's release `v<version>-p<patch-hash-prefix>`; with none, upstream's own `omp-linux-x64` asset, since a build would reproduce it. Skips if `versions.json` already has that URL.
+2. Skips (not fails) if the needed upstream artifact isn't published yet: the release asset (no patches) or the platform's native addon npm package (`npm view @scope/pkg-native-<platform>@<version> version`). Release assets and npm builds publish out of order and the next run retries. Without patches, steps 3 to 6 are skipped.
 3. Checks out upstream fresh at the tag into a subdirectory, then `git apply ../patches/*.patch`. A patch that no longer applies fails the job loudly; that failure (GitHub emails it) is the signal a human must rebase the patch. Never silently degrade to an unpatched build.
 4. Builds with upstream's CI script (e.g. `bun run ci:release:build-binaries` with `RELEASE_TARGETS=<platform>`), skipping the Rust/Bazel compile by downloading the platform native addon from npm's tarball and feeding it to the local installer (`bun scripts/bazel-natives.ts <target> --source <dir> --dest <dest>`).
 5. Smoke-tests the binary (`--version`, `--smoke-test`) before publishing.
 6. Publishes a GitHub release tagged `v<version>-p<patch-hash-prefix>`; never reuse a bare `v<version>` across patch changes or old `flake.lock` pins resolve to different bytes.
-7. Computes the SRI hash with `openssl dgst -sha256 -binary <file> | base64` prefixed `sha256-`.
+7. Downloads the binary from the final URL and computes the SRI hash with `openssl dgst -sha256 -binary <file> | base64` prefixed `sha256-`.
 8. Writes `version`/`patches`/`url`/`hash` into `versions.json`, runs `nix build .#default` in the same job before committing.
 9. Commits only `versions.json` with the default token, so workflow files are never touched.
 
