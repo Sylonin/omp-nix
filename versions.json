@@ -1,6 +1,6 @@
 {
   "version": "19.4.1",
   "patches": "e3b0c442",
-  "url": "https://github.com/Sylonin/omp-nix/releases/download/v19.4.1-pe3b0c442/omp-linux-x64",
-  "hash": "sha256-w6OkwB0KEEqQfrNXAiUL+UOgvVnZF9HRUSbpGgTJKKk="
+  "url": "https://github.com/can1357/oh-my-pi/releases/download/v19.4.1/omp-linux-x64",
+  "hash": "sha256-R1UGkSxZc5WM6vuMz7GlLvAgikbrN9r3S3Jtf6rQqcw="
 }
