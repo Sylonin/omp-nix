@@ -1,6 +1,6 @@
 {
-  "version": "19.8.8",
+  "version": "19.8.9",
   "patches": "e3b0c442",
-  "url": "https://github.com/can1357/oh-my-pi/releases/download/v19.8.8/omp-linux-x64",
-  "hash": "sha256-pqU/HE+d8Sy40LJqsyOt0VrE6PuOHx817f64HADVYIs="
+  "url": "https://github.com/can1357/oh-my-pi/releases/download/v19.8.9/omp-linux-x64",
+  "hash": "sha256-nnvBIXmG7b9AwBP6ibQbztO4vv1Ce6znNtCqdEFRCOk="
 }
