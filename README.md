@@ -1,3 +1,11 @@
+> [!WARNING]
+> This flake is deprecated and the repository is archived, so it stays on omp 19.8.12 and gets no more updates. Oh My Pi now publishes its own prebuilt flake on the [`nix-release`](https://github.com/can1357/oh-my-pi/tree/nix-release) branch, and you should use that instead:
+>
+> ```nix
+> inputs.omp.url = "github:can1357/oh-my-pi/nix-release";
+> # inputs.omp.packages.x86_64-linux.default
+> ```
+
 # omp-nix (patched)
 
 Nix flake for [Oh My Pi](https://github.com/can1357/oh-my-pi), built from each upstream release with the patches in `patches/*.patch` applied. Only `x86_64-linux` is supported. Patches in `patches/disabled/` are kept but not applied; move one back to `patches/` to enable it again. With no patches enabled, the flake uses upstream's own `omp-linux-x64` release binary.
